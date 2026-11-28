@@ -21,8 +21,9 @@ If a requested task conflicts with a rule of the charter, stop and report the co
 ## Status
 
 No component admitted. No experiment run. `PREREG-E0` (is the harness sound?) is approved
-and hash-locked. The harness and baselines A and B exist and run with a stub model. Next
-step: the real model backend, then the calibration procedure of the preregistration.
+and hash-locked. The harness, baselines A and B and the model backend exist. The backend
+has not run on a GPU yet. Next step: `check-model` on the maintainer's machine, then the
+calibration procedure of the preregistration.
 
 ## Layout
 
@@ -64,6 +65,26 @@ processes. Arms: `A`, `B`, and the model-free diagnostics `oracle` and `random`.
 `--env textworld` (Linux, after `uv sync --extra textworld`) the games are real TextWorld
 games. The held-out split is refused until the calibration freeze exists, and an existing
 artifact is never overwritten.
+
+## Running with the real model (Linux or WSL2, NVIDIA GPU)
+
+In WSL2, clone the repository inside the Linux file system rather than using the Windows
+folder: the virtual environments of the two systems would otherwise share one `.venv`.
+
+```
+uv sync --locked --extra textworld --extra model
+uv run pytest tests/test_hf_model.py
+uv run python -m evals.run check-model --model hf
+```
+
+`check-model` loads Qwen2.5-3B-Instruct in 4-bit NF4, prints one raw completion, plays three
+games of the stub environment and reports speed and peak GPU memory. It writes no artifact
+and is not part of any experiment. The first run downloads the weights.
+
+If it stops with "no CUDA device", the NVIDIA driver on the host is older than the CUDA
+version the locked `torch` build needs; update the driver.
+
+Experiments use `--model hf` in the `run` command shown above.
 
 Experiments run on Linux (WSL2 on the maintainer's notebook), because TextWorld does not
 support Windows. On Windows the harness runs with a stub environment and a stub model.

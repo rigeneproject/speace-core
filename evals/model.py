@@ -1,7 +1,7 @@
 """Model interface and the CPU-only stub model (CHARTER.md section 7.2).
 
-The real model backend is added separately; every arm talks to a model only through
-``Model``, so all arms share weights, decoding and token accounting (R9).
+Every arm talks to a model only through ``Model``, so all arms share weights, decoding and
+token accounting (R9). The real backend is ``evals.hf_model``.
 """
 
 from __future__ import annotations
@@ -29,6 +29,8 @@ class Completion:
 class Model(Protocol):
     @property
     def identifier(self) -> str: ...
+
+    def seed(self, seed: int) -> None: ...
 
     def count_prompt_tokens(self, messages: Sequence[Message], prefill: str) -> int: ...
 
@@ -66,6 +68,9 @@ class StubModel:
     @property
     def identifier(self) -> str:
         return "stub"
+
+    def seed(self, seed: int) -> None:
+        return None
 
     def count_prompt_tokens(self, messages: Sequence[Message], prefill: str) -> int:
         return sum(len(m.content.split()) for m in messages) + len(prefill.split())

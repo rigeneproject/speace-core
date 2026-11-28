@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import random
 import subprocess
 import sys
 import time
@@ -27,6 +28,7 @@ from evals.agents import (
     random_admissible_policy,
     run_episode,
 )
+from evals.hf_model import MODEL_NAME, TransformersModel, package_versions
 from evals.model import Model, StubModel
 from evals.perturbation import PerturbedEnvironment
 from evals.stub_env import StubEnvironment
@@ -65,10 +67,14 @@ def env_factory(kind: str, games_dir: Path) -> instances.EnvFactory:
     return textworld_factory
 
 
-def make_model(kind: str) -> Model:
-    if kind == "stub":
+def make_model(args: argparse.Namespace) -> Model:
+    if args.model == "stub":
         return StubModel()
-    raise NotImplementedError(f"model backend {kind!r} is not available in this version")
+    return TransformersModel.load(args.model_name, args.model_revision)
+
+
+def model_packages(kind: str) -> dict[str, str]:
+    return {} if kind == "stub" else package_versions()
 
 
 def build_manifest(args: argparse.Namespace) -> None:
@@ -85,7 +91,10 @@ def play_session(args: argparse.Namespace) -> None:
     check_split_allowed(manifest["split"])
     run_seed = int(manifest["run_seed"])
     factory = env_factory(manifest["env"], Path(args.games_dir))
-    model = make_model(args.model) if args.arm in ("A", "B") else None
+    model = make_model(args) if args.arm in ("A", "B") else None
+    random.seed(run_seed)
+    if model is not None:
+        model.seed(run_seed)
     tasks: list[dict[str, Any]] = []
     for entry in manifest["instances"]:
         if entry["session"] != args.session:
@@ -137,6 +146,7 @@ def play_session(args: argparse.Namespace) -> None:
             "arm": args.arm,
             "env": manifest["env"],
             "model": model.identifier if model else "none",
+            "packages": model_packages(args.model) if model else {},
             "retries": args.retries if args.arm == "B" else 0,
             "token_cap": args.cap,
             "tokens_total": sum(t["tokens"] for t in tasks),
@@ -163,9 +173,56 @@ def run_all(args: argparse.Namespace) -> None:
         _spawn(
             ["session", "--manifest", str(manifest_file), "--session", session]
             + ["--arm", args.arm, "--model", args.model, "--retries", str(args.retries)]
-            + ["--cap", str(args.cap), "--out", str(result)]
+            + ["--cap", str(args.cap), "--out", str(result), "--model-name", args.model_name]
+            + (["--model-revision", args.model_revision] if args.model_revision else [])
             + common
         )
+
+
+def check_model(args: argparse.Namespace) -> None:
+    """Load the model and play three stub games, to verify an installation.
+
+    Prints the raw text of one completion, token counts and speed. It writes no artifact and
+    uses only the stub environment, so it is not part of any experiment.
+    """
+    from evals import prompts
+
+    started = time.perf_counter()
+    model = make_model(args)
+    model.seed(0)
+    print(f"model: {model.identifier}")
+    print(f"packages: {model_packages(args.model)}")
+    print(f"load time: {time.perf_counter() - started:.1f} s")
+
+    info, state = StubEnvironment(1).reset()
+    messages = [
+        prompts.system_message(info.command_templates),
+        prompts.user_message(info.objective, (), state.observation),
+    ]
+    completion = model.complete(messages, prompts.PREFILL, prompts.MAX_NEW_TOKENS, prompts.STOP)
+    print(f"raw completion: {completion.text!r}")
+    print(f"parsed command: {prompts.parse_command(completion.text)!r}")
+    print(f"prompt tokens: {completion.prompt_tokens}, generated: {completion.completion_tokens}")
+    if completion.completion_tokens >= prompts.MAX_NEW_TOKENS:
+        print("WARNING: generation did not stop at a stop string")
+
+    tokens, calls_started = 0, time.perf_counter()
+    for seed in (1, 2, 3):
+        budget = TokenBudget(cap=args.cap)
+        agent = BaselineAgent(model, budget, retries=1)
+        env = PerturbedEnvironment(StubEnvironment(seed), "S1", 0)
+        episode = run_episode(env, baseline_policy(agent), max_steps=15)
+        tokens += budget.used
+        print(
+            f"stub game {seed}: {episode.outcome} in {episode.steps} steps, {budget.used} tokens,"
+            f" {episode.invalid_commands} invalid, {agent.rejections} rejected"
+        )
+    elapsed = time.perf_counter() - calls_started
+    print(f"three games: {elapsed:.1f} s, {tokens / max(elapsed, 1e-9):.0f} tokens/s")
+    if args.model != "stub":
+        import torch
+
+        print(f"peak GPU memory: {torch.cuda.max_memory_allocated() / 2**20:.0f} MiB")
 
 
 def _spawn(arguments: list[str]) -> None:
@@ -184,9 +241,14 @@ def parser() -> argparse.ArgumentParser:
 
     def arm_options(sub: argparse.ArgumentParser) -> None:
         sub.add_argument("--arm", choices=ARMS, required=True)
-        sub.add_argument("--model", choices=("stub",), default="stub")
+        model_options(sub)
         sub.add_argument("--retries", type=int, default=0, help="k of baseline B")
         sub.add_argument("--cap", type=int, default=40000, help="token cap per task")
+
+    def model_options(sub: argparse.ArgumentParser) -> None:
+        sub.add_argument("--model", choices=("stub", "hf"), default="stub")
+        sub.add_argument("--model-name", default=MODEL_NAME)
+        sub.add_argument("--model-revision", default=None, help="commit hash on the model hub")
 
     def split_options(sub: argparse.ArgumentParser) -> None:
         sub.add_argument("--split", choices=("calibration", "held-out"), required=True)
@@ -214,12 +276,17 @@ def parser() -> argparse.ArgumentParser:
     run.add_argument("--out", required=True, help="output directory")
     shared(run)
     run.set_defaults(handler=run_all)
+
+    check = commands.add_parser("check-model", help="verify a model installation, no artifact")
+    model_options(check)
+    check.add_argument("--cap", type=int, default=40000)
+    check.set_defaults(handler=check_model)
     return root
 
 
 def main(argv: list[str] | None = None) -> None:
     args = parser().parse_args(argv)
-    if args.command != "session" and args.split in instances.RUN_SEEDS:
+    if args.command in ("manifest", "run") and args.split in instances.RUN_SEEDS:
         allowed = instances.RUN_SEEDS[args.split]
         if args.run_seed not in allowed:
             raise SystemExit(f"run seed {args.run_seed} is not a {args.split} seed {allowed}")

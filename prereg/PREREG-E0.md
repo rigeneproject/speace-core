@@ -1,12 +1,12 @@
 # PREREG-E0 — Is the harness sound?
 
-**Status:** DRAFT 0.1 · not hash-locked · not approved
+**Status:** APPROVED 1.0 · hash-locked (see `prereg/LOCK` and `LEDGER.md`)
 **Date:** 2026-11-28 · **Builder:** AI session (Claude) · **Maintainer:** Roberto De Biase
 **Charter:** v1.0, experiment E0 (section 5.3), template of Appendix B
 
-Until the maintainer approves this file and its SHA-256 is written in `LEDGER.md` (R5), no
-code may read the held-out split defined in section 2.4. Section 11 lists the points that
-must be settled before the hash-lock; that section is deleted when the file is locked.
+This file is hash-locked. Any change to it, or to anything it fixes, is a deviation under R8.
+The held-out split defined in section 2.4 is run once, after the calibration freeze of
+section 5.4.
 
 ---
 
@@ -23,7 +23,7 @@ E0 admits no component. Its only outcomes are "harness accepted" and "harness no
 ### 2.1 Suite
 
 Suite 1 of the charter: TextWorld generated games, version 1.8.0, on Linux, Python 3.12.
-Suite 2 (PlanBench) is outside the scope of E0 (section 11, point 6).
+Suite 2 (PlanBench) is outside the scope of E0 (section 10, reading 3).
 
 ### 2.2 Families
 
@@ -172,6 +172,10 @@ Values that depend on calibration are fixed by rule here, not by judgement later
    revision, SHA-256 of the prompt files, lock-file hash and the calibration results.
    Nothing changes after the freeze; any change is a deviation (R8).
 
+Planned volume: about 2,640 episodes (720 for *k*, 960 for reproducibility, 960 held-out).
+Episode time on the RTX 3060 is not measured yet; it is reported with the calibration
+results.
+
 ## 6. Seeds
 
 Run seeds in section 2.4. Bootstrap seed: 20261128. Random-admissible diagnostic: the run
@@ -224,25 +228,22 @@ The held-out split is run once: instance generation and validation, then A, then
 - The design-time inspection of section 2.3 looked at generators of the held-out families,
   though with disjoint seeds and no model.
 
-## 10. Hash and approval
+## 10. Approval
 
-SHA-256 of this file at lock: `<not locked>`
-Approved by the maintainer: `<name, date>`
-Ledger line: `<date | E0 | sha256 | commit | A, B | — | — | prereg approved | —>`
+Approved by the maintainer, Roberto De Biase, on 2026-11-28, including the thresholds of
+section 8 (R6). The SHA-256 of this file is recorded in `prereg/LOCK` and in `LEDGER.md`;
+it cannot be written inside the file it describes.
 
-## 11. Points to settle before the hash-lock (deleted at lock)
+Readings of the charter approved with this prereg:
 
-1. **Family definitions (2.2).** Accept families that share a generator, or reduce the
-   number of held-out families (needs a charter amendment to section 6).
-2. **S2 rule and message (3).** Accept "examine before take" with a message that names the
-   unmet condition, or choose a silent refusal.
-3. **S3 scope (3).** Accept pseudo-words for entities and command verbs, with narrative
-   verbs unchanged and directions kept.
-4. **Thresholds (8).** G2: 2 points and 95 % agreement. G3: "interval not entirely below 0"
-   as the reading of "B ≥ A". Per R6 these are the maintainer's to approve.
-5. **Reproducibility on calibration (5.4, step 5).** The charter asks for two independent
-   runs and also for a single held-out run; this draft places the two runs on calibration.
-6. **PlanBench.** Not covered by E0. Using it for admission later needs its own harness
-   check, which the experiment table of the charter does not contain today.
-7. **Compute.** About 2,640 episodes in total (720 for *k*, 960 for reproducibility, 960
-   held-out). Episode time on the RTX 3060 is not measured yet.
+1. **"B ≥ A" (section 5.3 of the charter)** is gate G3: the 95 % interval of B − A is not
+   entirely below 0.
+2. **"Two independent runs" (section 5.3 of the charter)** are made on the calibration
+   split, because the held-out split is run once (R5). The reviewer's re-run of one seed
+   (Appendix C) remains.
+3. **PlanBench** is not covered by E0. Using it as admission evidence requires its own
+   harness check, which needs a charter amendment (section 9 of the charter).
+4. **Families** HO-1/HO-2 and HO-3/HO-4 share a generator (section 2.2).
+5. **S2 and S3** are as written in section 3: the refusal message names the unmet
+   condition; entity names and command verbs become pseudo-words; narrative verbs and
+   directions are unchanged.

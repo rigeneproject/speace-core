@@ -20,8 +20,9 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.12"
+      # The extra installs TextWorld on Linux only; on Windows it resolves to nothing.
       - name: Install (locked)
-        run: uv sync --locked
+        run: uv sync --locked --extra textworld
       - name: ruff
         run: uv run ruff check .
       - name: black
@@ -30,5 +31,9 @@ jobs:
         run: uv run mypy --platform linux
       - name: mypy (windows)
         run: uv run mypy --platform win32
+      # On Linux the tests of the real engine must run; on Windows they are skipped
+      # with an explicit reason (CHARTER.md section 7.2).
       - name: pytest
         run: uv run pytest
+        env:
+          SPEACE_REQUIRE_TEXTWORLD: ${{ runner.os == 'Linux' && '1' || '0' }}

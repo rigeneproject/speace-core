@@ -21,7 +21,8 @@ If a requested task conflicts with a rule of the charter, stop and report the co
 ## Status
 
 No component admitted. No experiment run. `PREREG-E0` (is the harness sound?) is approved
-and hash-locked. Next step: the harness and baselines A and B, on the calibration split only.
+and hash-locked. The harness and baselines A and B exist and run with a stub model. Next
+step: the real model backend, then the calibration procedure of the preregistration.
 
 ## Layout
 
@@ -50,6 +51,19 @@ uv run pytest
 
 These are the checks CI runs on Ubuntu and Windows. `main` accepts changes only by pull
 request with CI green on both (R18).
+
+## Running the harness
+
+```
+uv run python -m evals.run run --split calibration --run-seed 101 --env stub \
+    --arm B --retries 2 --cap 40000 --out artifacts/scratch
+```
+
+`run` selects the instances of one run and plays sessions S1, S2 and S3 in three separate
+processes. Arms: `A`, `B`, and the model-free diagnostics `oracle` and `random`. With
+`--env textworld` (Linux, after `uv sync --extra textworld`) the games are real TextWorld
+games. The held-out split is refused until the calibration freeze exists, and an existing
+artifact is never overwritten.
 
 Experiments run on Linux (WSL2 on the maintainer's notebook), because TextWorld does not
 support Windows. On Windows the harness runs with a stub environment and a stub model.

@@ -6,6 +6,10 @@ __pycache__/
 .ruff_cache/
 .pytest_cache/
 
+# Generated games are rebuilt from their seeds; scratch runs are not results
+games/
+artifacts/scratch/
+
 # Model weights and caches are never committed (R19 stores identifiers, not weights)
 models/
 *.gguf

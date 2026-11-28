@@ -1,0 +1,41 @@
+[project]
+name = "speace-core"
+version = "0.0.0"
+description = "Preregistered, ablation-gated study of agent mechanisms around a small local language model."
+readme = "README.md"
+# Upper bound: TextWorld supports Python 3.9-3.12 (CHARTER.md section 5.1, 7.2).
+requires-python = ">=3.12,<3.13"
+# Runtime dependencies: none. Each addition needs a ledger line (R17).
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "black>=24.0",
+    "mypy>=1.10",
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.black]
+line-length = 100
+target-version = ["py312"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["core", "evals", "candidates", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra --strict-markers"

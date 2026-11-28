@@ -11,6 +11,13 @@ dependencies = []
 [project.optional-dependencies]
 # External benchmark, Suite 1 (ledger 2026-11-28). No Windows support upstream.
 textworld = ["textworld==1.8.0; sys_platform != 'win32'"]
+# Local model of PREREG-E0 section 5.1 (ledger 2026-11-28). Experiments run on Linux only.
+model = [
+    "accelerate>=1.0; sys_platform == 'linux'",
+    "bitsandbytes>=0.44; sys_platform == 'linux'",
+    "torch>=2.4; sys_platform == 'linux'",
+    "transformers>=4.46; sys_platform == 'linux'",
+]
 
 [dependency-groups]
 dev = [
@@ -40,8 +47,17 @@ strict = true
 files = ["core", "evals", "candidates", "tests"]
 
 [[tool.mypy.overrides]]
-# Untyped third-party package, absent on Windows.
-module = ["textworld", "textworld.*"]
+# Third-party packages that are untyped or absent on Windows and in CI.
+module = [
+    "textworld",
+    "textworld.*",
+    "tokenizers",
+    "tokenizers.*",
+    "torch",
+    "torch.*",
+    "transformers",
+    "transformers.*",
+]
 ignore_missing_imports = true
 follow_imports = "skip"
 
@@ -49,4 +65,7 @@ follow_imports = "skip"
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-ra --strict-markers"
-markers = ["textworld: needs the real TextWorld engine (Linux or macOS)"]
+markers = [
+    "textworld: needs the real TextWorld engine (Linux or macOS)",
+    "transformers: needs torch and transformers (extra 'model')",
+]

@@ -1,0 +1,2 @@
+# sha256sum format. Verify with: cd prereg && sha256sum -c LOCK
+e51cc4281425fe3b1caf3e42d5a58fe45f148d48064cea0288511c07ccfb2bf5  PREREG-E0.md

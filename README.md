@@ -20,7 +20,8 @@ If a requested task conflicts with a rule of the charter, stop and report the co
 
 ## Status
 
-No component admitted. No experiment run. Next step: `PREREG-E0` (is the harness sound?).
+No component admitted. No experiment run. `PREREG-E0` (is the harness sound?) is approved
+and hash-locked. Next step: the harness and baselines A and B, on the calibration split only.
 
 ## Layout
 

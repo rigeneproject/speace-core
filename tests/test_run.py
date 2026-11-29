@@ -58,6 +58,15 @@ def test_three_sessions_run_in_three_processes_with_full_metadata(tmp_path: Path
         assert metadata["retries"] == 2 and metadata["arm"] == "B"
         assert len(payload["tasks"]) == 16
         assert all("game_seed" in task and "tokens" in task for task in payload["tasks"])
+        for task in payload["tasks"]:
+            steps, attempts = task["steps"], task["attempts"]
+            assert len(task["commands"]) == steps
+            assert [step[-1] for step in attempts[:steps]] == task["commands"]
+            # The cap can end a task during a retry: that step was generated but not sent.
+            unfinished = len(attempts) - steps
+            assert unfinished == 0 or (unfinished == 1 and task["outcome"] == "token_cap")
+            rejected = sum(len(step) - 1 for step in attempts) + unfinished
+            assert rejected == task["verifier_rejections"]
         assert all(task["tokens"] <= 3000 for task in payload["tasks"])
 
 
@@ -69,6 +78,7 @@ def test_oracle_solves_every_selected_instance(tmp_path: Path) -> None:
         for task in json.loads(path.read_text(encoding="utf-8"))["tasks"]
     ]
     assert len(tasks) == 48 and all(task["solved"] for task in tasks)
+    assert all(task["commands"] and task["attempts"] == [] for task in tasks)
 
 
 def test_runs_are_reproducible_and_artifacts_are_never_overwritten(tmp_path: Path) -> None:

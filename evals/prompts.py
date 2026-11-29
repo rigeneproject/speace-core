@@ -8,6 +8,11 @@ from __future__ import annotations
 from evals.model import Message
 
 HISTORY_TURNS = 10
+GAME_START = "(start of the game)"
+
+# A past turn: the command sent and what the game answered. The first turn of every episode
+# has no command: it is the start of the game, answered by the initial observation.
+Turn = tuple[str | None, str]
 MAX_NEW_TOKENS = 24
 PREFILL = '{"command": "'
 STOP = ('"', "\n")
@@ -28,19 +33,22 @@ def system_message(command_templates: tuple[str, ...]) -> Message:
     return Message("system", SYSTEM_TEMPLATE.format(templates=listed))
 
 
-def user_message(objective: str, history: tuple[tuple[str, str], ...], observation: str) -> Message:
+def user_message(objective: str, history: tuple[Turn, ...], observation: str) -> Message:
     """Objective, the last ``HISTORY_TURNS`` (command, result) pairs, current observation.
 
-    The result of the most recent command is the current observation, so it is printed once,
-    under its own heading.
+    The result of the most recent turn is the current observation, so it is printed once,
+    under its own heading. The start of the game counts as a turn: without it the initial
+    observation, which describes where the player is, would be lost after the first command.
     """
     lines = [f"Objective: {objective}", ""]
     recent = history[-HISTORY_TURNS:]
-    if recent:
+    if recent and (len(recent) > 1 or recent[-1][0] is not None):
         lines.append("Recent turns:")
-        for command, result in recent[:-1]:
-            lines += [f"> {command}", result]
-        lines += [f"> {recent[-1][0]}", ""]
+        for index, (command, result) in enumerate(recent):
+            lines.append(GAME_START if command is None else f"> {command}")
+            if index < len(recent) - 1:
+                lines.append(result)
+        lines.append("")
     lines += ["Current observation:", observation]
     return Message("user", "\n".join(lines))
 

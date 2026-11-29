@@ -31,7 +31,7 @@ class AgentView:
 
     objective: str
     command_templates: tuple[str, ...]
-    history: tuple[tuple[str, str], ...]
+    history: tuple[prompts.Turn, ...]
     observation: str
 
 
@@ -58,21 +58,27 @@ class BaselineAgent:
         self._budget = budget
         self._retries = retries
         self.rejections = 0
+        # One entry per step: every command generated at that step. The last one was sent,
+        # unless the token cap ended the task before that step was complete.
+        self.attempts: list[tuple[str, ...]] = []
 
     def act(self, view: AgentView, is_admissible: Callable[[str], bool]) -> str:
         messages = [
             prompts.system_message(view.command_templates),
             prompts.user_message(view.objective, view.history, view.observation),
         ]
-        command = self._generate(messages)
+        generated = [self._generate(messages)]
+        self.attempts.append(tuple(generated))
         for _ in range(self._retries):
-            if is_admissible(command):
+            if is_admissible(generated[-1]):
                 break
             self.rejections += 1
-            messages.append(prompts.assistant_reply(command))
-            messages.append(Message("user", prompts.RETRY_TEMPLATE.format(command=command)))
-            command = self._generate(messages)
-        return command
+            messages.append(prompts.assistant_reply(generated[-1]))
+            retry = prompts.RETRY_TEMPLATE.format(command=generated[-1])
+            messages.append(Message("user", retry))
+            generated.append(self._generate(messages))
+            self.attempts[-1] = tuple(generated)
+        return generated[-1]
 
     def _generate(self, messages: list[Message]) -> str:
         """One model call. It is not made if its worst case would exceed the cap."""
@@ -114,24 +120,30 @@ class Episode:
     outcome: Outcome
     steps: int
     invalid_commands: int
+    commands: tuple[str, ...] = ()
 
 
 def run_episode(env: Environment, policy: Policy, max_steps: int = MAX_STEPS) -> Episode:
     """Play one game. Only ``won`` counts as solved."""
     info, state = env.reset()
-    history: list[tuple[str, str]] = []
+    history: list[prompts.Turn] = [(None, state.observation)]
     invalid = 0
+
+    def ended(outcome: Outcome) -> Episode:
+        commands = tuple(command for command, _ in history if command is not None)
+        return Episode(outcome, len(commands), invalid, commands)
+
     for step in range(max_steps):
         view = AgentView(info.objective, info.command_templates, tuple(history), state.observation)
         try:
             command = policy(StepContext(step, view, info, state))
         except TokenCapExhaustedError:
-            return Episode("token_cap", step, invalid)
+            return ended("token_cap")
         invalid += command not in state.admissible_commands
         state = env.step(command)
         history.append((command, state.observation))
         if state.won:
-            return Episode("won", step + 1, invalid)
+            return ended("won")
         if state.lost:
-            return Episode("lost", step + 1, invalid)
-    return Episode("step_limit", max_steps, invalid)
+            return ended("lost")
+    return ended("step_limit")

@@ -21,9 +21,9 @@ If a requested task conflicts with a rule of the charter, stop and report the co
 ## Status
 
 No component admitted. No experiment run. `PREREG-E0` (is the harness sound?) is approved
-and hash-locked. The harness, baselines A and B and the model backend exist. The backend
-has not run on a GPU yet. Next step: `check-model` on the maintainer's machine, then the
-calibration procedure of the preregistration.
+and hash-locked. The harness, baselines A and B and the model backend exist, and the
+backend has run on the maintainer's GPU. Next step: transcripts of a few design-time games
+with the real model, then the calibration procedure of the preregistration.
 
 ## Layout
 
@@ -85,6 +85,19 @@ If it stops with "no CUDA device", the NVIDIA driver on the host is older than t
 version the locked `torch` build needs; update the driver.
 
 Experiments use `--model hf` in the `run` command shown above.
+
+## Looking at one game
+
+```
+uv run python -m evals.run trace --env stub --seed 2 --model hf
+uv run python -m evals.run trace --env textworld --family CAL-1 --seed 900001 \
+    --session S1 S2 S3 --steps 25 --model hf
+```
+
+`trace` prints the prompts, the raw text of every model call, the commands and the
+observations of one game, in each session listed. It writes no artifact and is not part of
+any experiment. With the real engine it accepts only calibration families and design-time
+seeds (900000-900999), so it can never show a game of a calibration or held-out run.
 
 Experiments run on Linux (WSL2 on the maintainer's notebook), because TextWorld does not
 support Windows. On Windows the harness runs with a stub environment and a stub model.

@@ -243,14 +243,7 @@ def trace(args: argparse.Namespace) -> None:
     With the real engine only calibration families and design-time seeds are accepted, so a
     transcript can never show an instance of a calibration or held-out run.
     """
-    family = instances.family_by_id(args.family)
-    if args.env == "textworld" and (
-        family.split != "calibration" or args.seed not in instances.DESIGN_SEEDS
-    ):
-        raise SystemExit(
-            "trace accepts only calibration families (CAL-1, CAL-2) and design-time"
-            f" seeds {instances.DESIGN_SEEDS.start}-{instances.DESIGN_SEEDS.stop - 1}"
-        )
+    family = design_games_only(args, args.seed)
     factory = env_factory(args.env, Path(args.games_dir))
     started = time.perf_counter()
     model = make_model(args)
@@ -268,6 +261,76 @@ def trace(args: argparse.Namespace) -> None:
             trace_game(env, model, retries, args.cap, args.steps, args.prompts)
         finally:
             env.close()
+
+
+def design_games_only(args: argparse.Namespace, last_seed: int) -> instances.Family:
+    """Family of a development command; with the real engine, design-time games only."""
+    family = instances.family_by_id(args.family)
+    design = instances.DESIGN_SEEDS
+    if args.env == "textworld" and (
+        family.split != "calibration" or args.seed not in design or last_seed not in design
+    ):
+        raise SystemExit(
+            "development commands accept only calibration families (CAL-1, CAL-2) and"
+            f" design-time seeds {design.start}-{design.stop - 1}"
+        )
+    return family
+
+
+def pilot(args: argparse.Namespace) -> None:
+    """Play several design-time games with the full budget and print one line per game.
+
+    A development tool for the prompt and for judging whether a family is at floor or at
+    ceiling before the long calibration. It writes no artifact, its numbers are not results,
+    and they never set the retries or the token cap, which come from section 5.4.
+    """
+    family = design_games_only(args, args.seed + args.games + args.skips_allowed - 1)
+    factory = env_factory(args.env, Path(args.games_dir))
+    model = make_model(args)
+    model.seed(args.run_seed)
+    print(f"model: {model.identifier}", flush=True)
+    solved: dict[tuple[str, str], list[bool]] = {}
+    seed, played, skipped = args.seed, 0, 0
+    while played < args.games and skipped <= args.skips_allowed:
+        probe = factory(family, seed)
+        oracle = len(probe.reset()[0].oracle_commands) if probe is not None else 0
+        if probe is not None:
+            probe.close()
+        if oracle < instances.MIN_ORACLE_COMMANDS:
+            print(f"seed {seed}: skipped (no game, or fewer than 3 oracle commands)", flush=True)
+            seed, skipped = seed + 1, skipped + 1
+            continue
+        for session in args.session:
+            for arm in args.arm:
+                inner = factory(family, seed)
+                assert inner is not None
+                env = PerturbedEnvironment(inner, session, args.run_seed)
+                budget = TokenBudget(cap=args.cap)
+                agent = BaselineAgent(model, budget, args.retries if arm == "B" else 0)
+                started = time.perf_counter()
+                outcome, steps, invalid = "engine_error", 0, 0
+                try:
+                    episode = run_episode(env, baseline_policy(agent))
+                    outcome, steps, invalid = (
+                        str(episode.outcome),
+                        episode.steps,
+                        episode.invalid_commands,
+                    )
+                except Exception as error:
+                    outcome = f"engine_error ({type(error).__name__}: {error})"
+                finally:
+                    env.close()
+                solved.setdefault((session, arm), []).append(outcome == "won")
+                print(
+                    f"seed {seed} {session} arm {arm}: {outcome} in {steps} steps"
+                    f" (oracle {oracle}), {budget.used} tokens, {invalid} invalid,"
+                    f" {agent.rejections} rejections, {time.perf_counter() - started:.0f} s",
+                    flush=True,
+                )
+        seed, played = seed + 1, played + 1
+    game = "stub" if args.env == "stub" else family.id
+    for (session, arm), outcomes in solved.items():
+        print(f"{game} {session} arm {arm}: solved {sum(outcomes)} of {len(outcomes)}")
 
 
 def parser() -> argparse.ArgumentParser:
@@ -320,20 +383,30 @@ def parser() -> argparse.ArgumentParser:
     check.add_argument("--cap", type=int, default=40000)
     check.set_defaults(handler=check_model)
 
+    def development_options(sub: argparse.ArgumentParser) -> None:
+        sub.add_argument("--env", choices=("stub", "textworld"), default="stub")
+        sub.add_argument("--family", choices=("CAL-1", "CAL-2"), default="CAL-1")
+        sub.add_argument("--seed", type=int, default=1, help="game seed (the first one)")
+        sub.add_argument("--session", choices=SESSIONS, nargs="+", default=["S1"])
+        sub.add_argument("--run-seed", type=int, default=0, help="seed of the S3 vocabulary")
+        sub.add_argument("--retries", type=int, default=1, help="k of baseline B")
+        sub.add_argument("--cap", type=int, default=40000, help="token cap")
+        model_options(sub)
+        shared(sub)
+
     transcript = commands.add_parser("trace", help="print the transcript of one game")
-    transcript.add_argument("--env", choices=("stub", "textworld"), default="stub")
-    transcript.add_argument("--family", choices=("CAL-1", "CAL-2"), default="CAL-1")
-    transcript.add_argument("--seed", type=int, default=1, help="game seed")
-    transcript.add_argument("--session", choices=SESSIONS, nargs="+", default=["S1"])
-    transcript.add_argument("--run-seed", type=int, default=0, help="seed of the S3 vocabulary")
+    development_options(transcript)
     transcript.add_argument("--arm", choices=("A", "B"), default="B")
-    transcript.add_argument("--retries", type=int, default=1, help="k of baseline B")
-    transcript.add_argument("--cap", type=int, default=40000, help="token cap")
     transcript.add_argument("--steps", type=int, default=15, help="step limit of the transcript")
     transcript.add_argument("--prompts", type=int, default=3, help="model calls shown in full")
-    model_options(transcript)
-    shared(transcript)
     transcript.set_defaults(handler=trace)
+
+    several = commands.add_parser("pilot", help="play several design-time games, one line each")
+    development_options(several)
+    several.add_argument("--arm", choices=("A", "B"), nargs="+", default=["A", "B"])
+    several.add_argument("--games", type=int, default=10)
+    several.add_argument("--skips-allowed", type=int, default=20)
+    several.set_defaults(handler=pilot)
     return root
 
 

@@ -53,7 +53,7 @@ def test_every_call_uses_the_output_schema_and_decoding_limits() -> None:
     messages, prefill, max_new_tokens, stop = model.calls[0]
     assert prefill == '{"command": "' and max_new_tokens == 24 and stop == ('"', "\n")
     assert [m.role for m in messages] == ["system", "user"]
-    assert "- take {o}" in messages[0].content and "Find the coin." in messages[1].content
+    assert "- take <name>" in messages[0].content and "Find the coin." in messages[1].content
 
 
 def test_baseline_b_retries_until_the_command_is_admissible() -> None:
@@ -137,6 +137,35 @@ def test_diagnostics_need_no_model() -> None:
     first = run_episode(StubEnvironment(0), random_admissible_policy(5))
     assert first == run_episode(StubEnvironment(0), random_admissible_policy(5))
     assert first.invalid_commands == 0
+
+
+def test_templates_show_every_slot_as_a_name_and_are_not_repeated() -> None:
+    game = (
+        "close {c}",
+        "close {d}",
+        "go east",
+        "take {o}",
+        "take {o} from {c}",
+        "take {o} from {s}",
+    )
+    assert prompts.render_templates(game) == (
+        "close <name>",
+        "go east",
+        "take <name>",
+        "take <name> from <name>",
+    )
+    system = prompts.system_message(game).content
+    assert "{c}" not in system and system.count("- close <name>") == 1
+    assert '{"command": "..."}' in system
+
+
+def test_the_rules_name_no_verb_of_the_games() -> None:
+    """In session S3 the verbs are pseudo-words, so the fixed text must not use them."""
+    verbs = "chop close cook cut dice drink drop eat examine go insert inventory lock look"
+    verbs += " open prepare put slice take unlock carry get grab hold pick"
+    fixed_text = (prompts.SYSTEM_RULES + prompts.SYSTEM_FORMAT + prompts.RETRY_TEMPLATE).lower()
+    words = set(fixed_text.replace(".", " ").replace(",", " ").replace(":", " ").split())
+    assert not words & set(verbs.split())
 
 
 def test_parse_command_stops_at_the_first_quote_or_newline() -> None:

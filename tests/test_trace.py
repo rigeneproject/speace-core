@@ -32,7 +32,7 @@ def test_transcript_shows_prompts_raw_completions_commands_and_observations() ->
     text = "\n".join(lines)
     assert episode.outcome == "won"
     assert "===== prompt of model call 1 =====" in text and "prompt of model call 3" not in text
-    assert "[system]" in text and "Command templates:" in text and '{"command": "' in text
+    assert "[system]" in text and "- take <name>" in text and '{"command": "' in text
     assert "model call 1: raw 'fly\"'" in text
     assert '"fly" is not a valid command here.' in text  # the retry prompt is model call 2
     assert f"step 1 > {oracle[0]!r} (admissible)" in text
@@ -57,8 +57,24 @@ def test_trace_command_plays_the_listed_sessions(capsys: pytest.CaptureFixture[s
     assert "session S2" not in printed and printed.count("outcome:") == 2
 
 
-def test_trace_refuses_held_out_families_and_run_seeds() -> None:
+def test_pilot_prints_one_line_per_game_and_a_summary(capsys: pytest.CaptureFixture[str]) -> None:
+    run.main(["pilot", "--env", "stub", "--seed", "0", "--games", "3", "--model", "stub"])
+    printed = capsys.readouterr().out
+    games = [line for line in printed.splitlines() if line.startswith("seed ") and " arm " in line]
+    assert len(games) == 6 and all("(oracle " in line and "tokens" in line for line in games)
+    assert "skipped" in printed  # stub seeds 2 and 3 have fewer than three oracle commands
+    assert "stub S1 arm A: solved" in printed and "stub S1 arm B: solved" in printed
+
+
+@pytest.mark.parametrize("command", ["trace", "pilot"])
+def test_development_commands_refuse_held_out_families_and_run_seeds(command: str) -> None:
     with pytest.raises(SystemExit):  # held-out families are not even offered
-        run.main(["trace", "--env", "textworld", "--family", "HO-1", "--seed", "900001"])
+        run.main([command, "--env", "textworld", "--family", "HO-1", "--seed", "900001"])
     with pytest.raises(SystemExit, match="design-time"):
-        run.main(["trace", "--env", "textworld", "--family", "CAL-1", "--seed", "12345"])
+        run.main([command, "--env", "textworld", "--family", "CAL-1", "--seed", "12345"])
+
+
+def test_pilot_stays_inside_the_design_time_seeds() -> None:
+    arguments = ["pilot", "--env", "textworld", "--family", "CAL-2", "--seed", "900990"]
+    with pytest.raises(SystemExit, match="design-time"):
+        run.main([*arguments, "--games", "10"])

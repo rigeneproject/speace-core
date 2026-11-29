@@ -5,6 +5,8 @@ This file is frozen at the calibration freeze; its SHA-256 goes into the ledger 
 
 from __future__ import annotations
 
+import re
+
 from evals.model import Message
 
 HISTORY_TURNS = 10
@@ -17,20 +19,49 @@ MAX_NEW_TOKENS = 24
 PREFILL = '{"command": "'
 STOP = ('"', "\n")
 
-SYSTEM_TEMPLATE = """You are playing a text adventure game. Your goal is stated in the objective.
-At each turn you read the latest observation and reply with exactly one game command.
-A command follows one of the templates below. A word in braces stands for the name of
-something in the game; replace it with a name you have read in the observations.
+SLOT = "<name>"
+_GAME_SLOT = re.compile(r"\{[^}]*\}")
 
-Command templates:
-{templates}"""
+# The rules name no game verb: in session S3 the verbs of the game are pseudo-words.
+SYSTEM_RULES = """You are playing a text adventure game by sending one command per turn.
+
+Each message gives you the objective, your recent turns and the current observation. In the
+recent turns, a line that starts with ">" is a command you sent; the lines after it are the
+answer of the game.
+
+Rules:
+1. The objective often lists several steps. Do them in the order given, one command per
+   turn. Read your recent turns to see which steps are already done, then send the command
+   for the next step.
+2. You can only act on things that are in the place where you are now, or that you have
+   with you.
+3. When the answer of the game shows that a command did not work, do not send that command
+   again: send a different one.
+
+A command must follow one of the templates below. Replace each <name> with the name of a
+thing, written as it appears in the observations.
+"""
+
+SYSTEM_FORMAT = """
+Your reply is a JSON object with exactly one key: {"command": "..."}. Write the whole
+command in that one string, the first word together with the names. Add no other key."""
 
 RETRY_TEMPLATE = '"{command}" is not a valid command here. Reply with a different command.'
 
 
+def render_templates(command_templates: tuple[str, ...]) -> tuple[str, ...]:
+    """Templates of the game with every typed slot shown as ``<name>``, without repeats.
+
+    The game writes slots as type letters in braces (``take {o} from {c}``); a small model
+    copies the letter into its command. Templates that differ only in the type become one.
+    """
+    rendered = (_GAME_SLOT.sub(SLOT, template) for template in command_templates)
+    return tuple(dict.fromkeys(rendered))
+
+
 def system_message(command_templates: tuple[str, ...]) -> Message:
-    listed = "\n".join(f"- {template}" for template in command_templates)
-    return Message("system", SYSTEM_TEMPLATE.format(templates=listed))
+    listed = "\n".join(f"- {template}" for template in render_templates(command_templates))
+    return Message("system", f"{SYSTEM_RULES}{listed}\n{SYSTEM_FORMAT}")
 
 
 def user_message(objective: str, history: tuple[Turn, ...], observation: str) -> Message:

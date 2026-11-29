@@ -8,13 +8,20 @@ character tokenizer built in memory: no download, no GPU, no weights.
 from __future__ import annotations
 
 import importlib.util
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from evals import prompts
 from evals.agents import AgentView, BaselineAgent, TokenBudget
-from evals.hf_model import MODEL_NAME, QUANTISATION, TransformersModel, package_versions
+from evals.hf_model import (
+    MODEL_NAME,
+    QUANTISATION,
+    TransformersModel,
+    package_versions,
+    resolve_commit,
+)
 from evals.model import Message, Model
 
 MESSAGES = [Message("system", "Rules."), Message("user", "You see a coin.")]
@@ -108,7 +115,13 @@ def test_backend_serves_the_baselines_and_is_seeded() -> None:
 def test_model_and_quantisation_are_those_of_the_preregistration() -> None:
     assert MODEL_NAME == "Qwen/Qwen2.5-3B-Instruct"
     assert "NF4 4-bit" in QUANTISATION and "float16" in QUANTISATION
-    assert set(package_versions()) == {"torch", "transformers", "bitsandbytes", "accelerate"}
+    assert set(package_versions()) == {
+        "torch",
+        "transformers",
+        "bitsandbytes",
+        "accelerate",
+        "huggingface-hub",
+    }
 
 
 HAS_TRANSFORMERS = all(
@@ -186,6 +199,21 @@ def test_real_generate_stops_at_the_closing_quote_despite_the_prefill() -> None:
     assert completion.completion_tokens == len('take coin"')
     assert completion.prompt_tokens == model.count_prompt_tokens(MESSAGES, prompts.PREFILL)
     assert model.prompt_text(MESSAGES, prompts.PREFILL).endswith('assistant\n{"command": "')
+
+
+@pytest.mark.transformers
+@needs_transformers
+def test_a_revision_is_resolved_to_its_commit_hash(tmp_path: Path) -> None:
+    """Against a model cache built by hand, so no network is used."""
+    commit = "0123456789abcdef0123456789abcdef01234567"
+    repository = tmp_path / "models--some-org--some-model"
+    (repository / "snapshots" / commit).mkdir(parents=True)
+    (repository / "refs").mkdir()
+    (repository / "refs" / "main").write_text(commit, encoding="utf-8")
+    offline: dict[str, Any] = {"cache_dir": str(tmp_path), "local_files_only": True}
+    assert resolve_commit("some-org/some-model", **offline) == commit
+    assert resolve_commit("some-org/some-model", "main", **offline) == commit
+    assert resolve_commit("some-org/some-model", commit, **offline) == commit
 
 
 @pytest.mark.transformers

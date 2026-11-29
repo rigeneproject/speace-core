@@ -44,6 +44,7 @@ def test_baseline_a_sends_the_command_as_generated() -> None:
     agent = BaselineAgent(model, TokenBudget(10_000), retries=0)
     assert agent.act(VIEW, lambda command: False) == "fly away"
     assert len(model.calls) == 1 and agent.rejections == 0
+    assert agent.attempts == [("fly away",)]
 
 
 def test_every_call_uses_the_output_schema_and_decoding_limits() -> None:
@@ -60,6 +61,7 @@ def test_baseline_b_retries_until_the_command_is_admissible() -> None:
     agent = BaselineAgent(model, TokenBudget(10_000), retries=3)
     assert agent.act(VIEW, lambda command: command == "look") == "look"
     assert len(model.calls) == 3 and agent.rejections == 2
+    assert agent.attempts == [("fly", "jump", "look")]
     second_call = model.calls[1][0]
     assert second_call[-2] == Message("assistant", '{"command": "fly"}')
     assert second_call[-1].content == (
@@ -126,6 +128,8 @@ def test_invalid_commands_are_counted() -> None:
     agent = BaselineAgent(model, TokenBudget(10**9), retries=0)
     episode = run_episode(StubEnvironment(0), baseline_policy(agent), max_steps=3)
     assert episode.invalid_commands == 2
+    assert episode.commands == ("fly", "look", "dance")
+    assert agent.attempts == [("fly",), ("look",), ("dance",)]
 
 
 def test_diagnostics_need_no_model() -> None:
@@ -142,8 +146,24 @@ def test_parse_command_stops_at_the_first_quote_or_newline() -> None:
 
 
 def test_user_message_shows_the_last_ten_turns_and_the_observation_once() -> None:
-    history = tuple((f"command {i}", f"result {i}") for i in range(14))
+    start: prompts.Turn = (None, "opening scene")
+    history = (start, *((f"command {i}", f"result {i}") for i in range(14)))
     text = prompts.user_message("Goal.", history, "result 13").content
     assert "> command 3" not in text and "> command 4" in text and "> command 13" in text
     assert text.count("result 13") == 1 and text.endswith("Current observation:\nresult 13")
-    assert "Recent turns" not in prompts.user_message("Goal.", (), "start").content
+    assert "opening scene" not in text  # older than the last ten turns
+    for at_start in ((), (start,)):
+        opening = prompts.user_message("Goal.", at_start, "opening scene").content
+        assert "Recent turns" not in opening and opening.count("opening scene") == 1
+
+
+def test_the_initial_observation_stays_in_the_prompt_after_the_first_command() -> None:
+    model = ScriptedModel(["take unicorn", "look"])
+    agent = BaselineAgent(model, TokenBudget(10**9), retries=0)
+    env = StubEnvironment(0)
+    opening = env.reset()[1].observation
+    run_episode(env, baseline_policy(agent), max_steps=2)
+    second_prompt = model.calls[1][0][-1].content
+    assert second_prompt.count(opening) == 1
+    assert second_prompt.index("(start of the game)") < second_prompt.index("> take unicorn")
+    assert second_prompt.endswith("Current observation:\nYou can't see any such thing.")

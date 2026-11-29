@@ -1162,6 +1162,7 @@ source = { virtual = "." }
 model = [
     { name = "accelerate", marker = "sys_platform == 'linux'" },
     { name = "bitsandbytes", marker = "sys_platform == 'linux'" },
+    { name = "huggingface-hub", marker = "sys_platform == 'linux'" },
     { name = "torch", marker = "sys_platform == 'linux'" },
     { name = "transformers", marker = "sys_platform == 'linux'" },
 ]
@@ -1181,6 +1182,7 @@ dev = [
 requires-dist = [
     { name = "accelerate", marker = "sys_platform == 'linux' and extra == 'model'", specifier = ">=1.0" },
     { name = "bitsandbytes", marker = "sys_platform == 'linux' and extra == 'model'", specifier = ">=0.44" },
+    { name = "huggingface-hub", marker = "sys_platform == 'linux' and extra == 'model'", specifier = ">=2.5" },
     { name = "textworld", marker = "sys_platform != 'win32' and extra == 'textworld'", specifier = "==1.8.0" },
     { name = "torch", marker = "sys_platform == 'linux' and extra == 'model'", specifier = ">=2.4" },
     { name = "transformers", marker = "sys_platform == 'linux' and extra == 'model'", specifier = ">=4.46" },

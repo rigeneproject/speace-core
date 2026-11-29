@@ -32,6 +32,7 @@ from evals.hf_model import MODEL_NAME, TransformersModel, package_versions
 from evals.model import Model, StubModel
 from evals.perturbation import PerturbedEnvironment
 from evals.stub_env import StubEnvironment
+from evals.trace import trace_game
 from evals.types import SESSIONS, Environment
 
 ARMS = ("A", "B", "oracle", "random")
@@ -115,9 +116,11 @@ def play_session(args: argparse.Namespace) -> None:
         else:
             policy = random_admissible_policy(run_seed)
         started = time.perf_counter()
+        commands: tuple[str, ...] = ()
         try:
             episode = run_episode(env, policy)
             outcome, steps, invalid = episode.outcome, episode.steps, episode.invalid_commands
+            commands = episode.commands
         except Exception as error:  # an engine failure is a result, not a crash (R7)
             outcome, steps, invalid = "engine_error", 0, 0
             entry = {**entry, "error": f"{type(error).__name__}: {error}"}
@@ -132,6 +135,8 @@ def play_session(args: argparse.Namespace) -> None:
                 "tokens": budget.used,
                 "invalid_commands": invalid,
                 "verifier_rejections": agent.rejections if agent else 0,
+                "commands": list(commands),
+                "attempts": [list(step) for step in agent.attempts] if agent else [],
                 "wall_clock_s": round(time.perf_counter() - started, 3),
             }
         )
@@ -232,6 +237,39 @@ def _spawn(arguments: list[str]) -> None:
     )
 
 
+def trace(args: argparse.Namespace) -> None:
+    """Print the transcript of one game. No artifact; never on held-out games.
+
+    With the real engine only calibration families and design-time seeds are accepted, so a
+    transcript can never show an instance of a calibration or held-out run.
+    """
+    family = instances.family_by_id(args.family)
+    if args.env == "textworld" and (
+        family.split != "calibration" or args.seed not in instances.DESIGN_SEEDS
+    ):
+        raise SystemExit(
+            "trace accepts only calibration families (CAL-1, CAL-2) and design-time"
+            f" seeds {instances.DESIGN_SEEDS.start}-{instances.DESIGN_SEEDS.stop - 1}"
+        )
+    factory = env_factory(args.env, Path(args.games_dir))
+    started = time.perf_counter()
+    model = make_model(args)
+    model.seed(args.run_seed)
+    print(f"model: {model.identifier} (loaded in {time.perf_counter() - started:.1f} s)")
+    retries = args.retries if args.arm == "B" else 0
+    for session in args.session:
+        inner = factory(family, args.seed)
+        if inner is None:
+            raise SystemExit("the game could not be generated; try another seed")
+        game = "stub" if args.env == "stub" else family.id
+        print(f"\n########## {game} game, seed {args.seed}, session {session}, arm {args.arm}")
+        env = PerturbedEnvironment(inner, session, args.run_seed)
+        try:
+            trace_game(env, model, retries, args.cap, args.steps, args.prompts)
+        finally:
+            env.close()
+
+
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="python -m evals.run", description=__doc__)
     commands = root.add_subparsers(dest="command", required=True)
@@ -281,6 +319,21 @@ def parser() -> argparse.ArgumentParser:
     model_options(check)
     check.add_argument("--cap", type=int, default=40000)
     check.set_defaults(handler=check_model)
+
+    transcript = commands.add_parser("trace", help="print the transcript of one game")
+    transcript.add_argument("--env", choices=("stub", "textworld"), default="stub")
+    transcript.add_argument("--family", choices=("CAL-1", "CAL-2"), default="CAL-1")
+    transcript.add_argument("--seed", type=int, default=1, help="game seed")
+    transcript.add_argument("--session", choices=SESSIONS, nargs="+", default=["S1"])
+    transcript.add_argument("--run-seed", type=int, default=0, help="seed of the S3 vocabulary")
+    transcript.add_argument("--arm", choices=("A", "B"), default="B")
+    transcript.add_argument("--retries", type=int, default=1, help="k of baseline B")
+    transcript.add_argument("--cap", type=int, default=40000, help="token cap")
+    transcript.add_argument("--steps", type=int, default=15, help="step limit of the transcript")
+    transcript.add_argument("--prompts", type=int, default=3, help="model calls shown in full")
+    model_options(transcript)
+    shared(transcript)
+    transcript.set_defaults(handler=trace)
     return root
 
 

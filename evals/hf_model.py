@@ -16,7 +16,18 @@ from evals.model import Completion, Message
 
 MODEL_NAME = "Qwen/Qwen2.5-3B-Instruct"
 QUANTISATION = "bitsandbytes NF4 4-bit, compute dtype float16, double quantisation off"
-PACKAGES = ("torch", "transformers", "bitsandbytes", "accelerate")
+PACKAGES = ("torch", "transformers", "bitsandbytes", "accelerate", "huggingface-hub")
+
+
+def resolve_commit(name: str, revision: str | None = None, **options: Any) -> str:
+    """Commit hash a model revision points to; the default branch when ``revision`` is None.
+
+    The hash is what the artifacts record (R19). Loading by hash also keeps tokenizer and
+    weights on the same repository state and lets later loads be served from the cache.
+    """
+    from huggingface_hub import resolve_revision
+
+    return str(resolve_revision(name, revision=revision, **options).resolved)
 
 
 def package_versions() -> dict[str, str]:
@@ -63,12 +74,12 @@ class TransformersModel:
             bnb_4bit_compute_dtype=torch.float16,
             bnb_4bit_use_double_quant=False,
         )
-        tokenizer = AutoTokenizer.from_pretrained(name, revision=revision)
+        commit = resolve_commit(name, revision)
+        tokenizer = AutoTokenizer.from_pretrained(name, revision=commit)
         model = AutoModelForCausalLM.from_pretrained(
-            name, revision=revision, quantization_config=quantisation, device_map={"": 0}
+            name, revision=commit, quantization_config=quantisation, device_map={"": 0}
         )
         model.eval()
-        commit = getattr(model.config, "_commit_hash", None) or revision or "unknown revision"
 
         def seeder(seed: int) -> None:
             torch.manual_seed(seed)

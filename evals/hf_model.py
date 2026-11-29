@@ -61,7 +61,9 @@ class TransformersModel:
         """Load the quantised model on GPU 0. Fails if no CUDA device is available."""
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+        from transformers.utils import logging as transformers_logging
 
+        transformers_logging.disable_progress_bar()  # keeps redirected output readable
         if not torch.cuda.is_available():
             raise RuntimeError(
                 "no CUDA device: the preregistered model runs in 4-bit on a GPU. "

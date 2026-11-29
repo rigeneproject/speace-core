@@ -22,8 +22,10 @@ If a requested task conflicts with a rule of the charter, stop and report the co
 
 No component admitted. No experiment run. `PREREG-E0` (is the harness sound?) is approved
 and hash-locked. The harness, baselines A and B and the model backend exist, and the
-backend has run on the maintainer's GPU. Next step: transcripts of a few design-time games
-with the real model, then the calibration procedure of the preregistration.
+backend has run on the maintainer's GPU. The first transcripts showed that the baselines
+solve none of the sampled design-time games; the system prompt was rewritten in response.
+Next step: a pilot on design-time games, to decide whether calibration can start or the
+difficulty fixed in the preregistration has to be revised.
 
 ## Layout
 
@@ -98,6 +100,16 @@ uv run python -m evals.run trace --env textworld --family CAL-1 --seed 900001 \
 observations of one game, in each session listed. It writes no artifact and is not part of
 any experiment. With the real engine it accepts only calibration families and design-time
 seeds (900000-900999), so it can never show a game of a calibration or held-out run.
+
+```
+uv run python -m evals.run pilot --env textworld --family CAL-1 --seed 900100 --games 10 \
+    --model hf
+```
+
+`pilot` plays several design-time games of a calibration family with the full budget, both
+baselines, and prints one line per game and the number solved. It is for developing the
+prompt and for seeing floor or ceiling before the long calibration. Its numbers are not
+results and never set the retries or the token cap.
 
 Experiments run on Linux (WSL2 on the maintainer's notebook), because TextWorld does not
 support Windows. On Windows the harness runs with a stub environment and a stub model.

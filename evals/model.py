@@ -41,7 +41,7 @@ class Model(Protocol):
 
 Responder = Callable[[Sequence[Message]], str]
 _WORD = re.compile(r"[a-z][a-z-]+")
-_SLOT = re.compile(r"\{[^}]*\}")
+_SLOT = re.compile(r"<name>")
 
 
 def hashed_responder(messages: Sequence[Message]) -> str:
